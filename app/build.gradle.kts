@@ -170,7 +170,7 @@ configurations.configureEach {
     }
 }
 
-dependencies {
+dependencies {    testImplementation(libs.org.json)
 
     // UI & Layout Libraries
     implementation(libs.activity.ktx)

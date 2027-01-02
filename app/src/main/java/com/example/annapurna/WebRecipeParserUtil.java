@@ -3,26 +3,19 @@
 
 package com.example.annapurna;
 
-import org.json.JSONArray;
-import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.*; import java.util.regex.*; import org.json.*;import java.util.regex.*;
 
 /**
  * Parses Schema.org JSON-LD Recipe metadata, YouTube oEmbed/watch metadata,
  * Instagram caption metadata, OpenGraph tags, and HTML titles using linear-time scanning.
+ *
+ * <p>Delegates focused parsing concerns to package-private helpers:
+ * {@link SchemaOrgRecipeExtractor}, {@link HtmlTextSanitizer},
+ * {@link SocialCaptionParser}, and {@link VideoDescriptionRecipeExtractor}.
  */
-public class WebRecipeParserUtil {
+public class WebRecipeParserUtil {     static final int MODE_GENERAL = 0; static final int MAX_INSTAGRAM_TITLE_LENGTH = 70; static final Pattern ISO_DURATION_PATTERN = Pattern.compile("(?i)P(?:([0-9]+)D)?T?(?:([0-9]+)H)?(?:([0-9]+)M)?(?:([0-9]+)S)?"); static final Set<String> INGREDIENT_DESCRIPTORS = new HashSet<>(Arrays.asList("fresh", "chopped", "finely", "roughly", "thinly", "sliced", "diced", "minced", "grated", "peeled", "crushed", "ground", "dried", "frozen", "canned", "cooked", "raw", "large", "small", "medium", "ripe", "boneless", "skinless", "unsalted", "salted", "roasted", "toasted", "boiled", "steamed", "melted", "softened", "divided", "optional", "kata", "kati", "pisa", "bhuna", "ubla", "taza", "sukha", "bareek", "mota", "chhota", "bada")); static final Set<String> COOKING_VERBS = new HashSet<>(Arrays.asList("add", "mix", "stir", "cook", "bake", "fry", "boil", "simmer", "heat", "pour", "place", "remove", "serve", "garnish", "preheat", "combine", "whisk", "fold", "knead", "roll", "cut", "chop", "slice", "peel", "wash", "soak", "drain", "cover", "let", "keep", "set", "turn", "flip", "roast", "grill", "steam", "blend", "grind", "marinate", "season", "taste", "check", "repeat", "continue", "transfer", "spread", "sprinkle", "drizzle", "toss", "beat", "melt", "bring", "reduce", "allow", "cool", "dalen", "milayen", "pakayen", "bhunen", "ubalen", "chalayen", "rakhen", "nikalen", "parosen", "sajayen", "garam", "thanda", "talen", "sekhen", "pislen", "katen", "dhoyen", "bhigoyen")); static final Set<String> VERB_FINAL_WORDS = new HashSet<>(Arrays.asList("well", "aside", "together", "thoroughly", "gently", "evenly", "occasionally", "frequently", "completely", "carefully")); static final Set<String> QUANTITY_WORDS = new HashSet<>(Arrays.asList("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "half", "quarter", "a", "an", "few", "some", "ek", "do", "teen", "char", "paanch", "aadha", "adha", "paav", "sava", "dedh", "dhai", "आधा", "एक", "दो", "तीन", "चार", "पाँच", "पाव", "सवा", "डेढ़", "ढाई")); static final Set<String> NOT_INGREDIENT_AFTER_QUANTITY = new HashSet<>(Arrays.asList("minutes", "minute", "hours", "hour", "seconds", "second", "degrees", "degree", "people", "servings", "serving", "times", "inch", "inches", "cm", "mm", "percent")); static final Set<String> QUANTITY_UNITS = new HashSet<>(Arrays.asList("g", "gram", "grams", "kg", "mg", "ml", "l", "litre", "litres", "liter", "liters", "cup", "cups", "tbsp", "tablespoon", "tablespoons", "tsp", "teaspoon", "teaspoons", "oz", "ounce", "ounces", "lb", "lbs", "pound", "pounds", "pinch", "pinches", "dash", "clove", "cloves", "piece", "pieces", "slice", "slices", "can", "cans", "packet", "packets", "bunch", "bunches", "sprig", "sprigs", "stalk", "stalks", "head", "heads", "scoop", "scoops", "bowl", "bowls", "glass", "glasses", "chammach", "katori", "mutthi", "chutki", "pav", "kilo", "gram", "कप", "चम्मच", "कटोरी", "मुट्ठी", "चुटकी", "ग्राम", "किलो", "लीटर")); static String cleanHtmlTextInternal(String text, boolean preserveNewlines) { return HtmlTextSanitizer.cleanHtmlTextPreservingNewlines(text); } static final int MODE_NONE = 0; static final int MODE_INGREDIENTS = 1; static final int MODE_INSTRUCTIONS = 2; static final int MODE_NOTES = 3; static final int MODE_CHAPTERS = 4; static final Set<String> SUBSECTION_WORDS = new HashSet<>(Arrays.asList("dough", "batter", "filling", "sauce", "tempering", "tadka", "topping", "garnish", "marinade", "masala", "gravy", "frosting", "icing", "syrup", "stuffing", "coating", "salad", "raita", "chutney", "serving", "assembly", "plating", "base", "crust", "glaze", "dip", "for", "the", "and", "ke", "liye", "wala", "wali")); static class SubsectionMatch { String title = ""; String inline = ""; boolean qualified; } static int headerModeForKey(String key) { if (key == null || key.isEmpty()) return -1; if (key.contains("ingredient") || key.contains("samagri")) return MODE_INGREDIENTS; if (key.contains("instruction") || key.equals("method") || key.contains("vidhi") || key.equals("steps") || key.equals("directions")) return MODE_INSTRUCTIONS; if (key.contains("note") || key.contains("tip")) return MODE_NOTES; if (key.contains("chapter") || key.contains("timestamp")) return MODE_CHAPTERS; return -1; }
 
     public static class ParsedWebRecipe {
         public String name = "";
@@ -96,12 +89,6 @@ public class WebRecipeParserUtil {
     }
 
     private static final int MAX_HTML_LENGTH = 2_000_000;
-    private static final int MAX_INSTAGRAM_TITLE_LENGTH = 70;
-
-    private static final Pattern ISO_DURATION_PATTERN = Pattern.compile(
-            "P(?:(\\d+)D)?T?(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?",
-            Pattern.CASE_INSENSITIVE
-    );
 
     public static ParsedWebRecipe parseHtml(String html) {
         return parseHtml(html, "", "en");
@@ -136,11 +123,11 @@ public class WebRecipeParserUtil {
 
             if (openTagLower.contains("application/ld+json")) {
                 String jsonBlock = boundedHtml.substring(tagEnd + 1, scriptClose).trim();
-                JSONObject recipeObj = findRecipeNode(jsonBlock);
+                JSONObject recipeObj = SchemaOrgRecipeExtractor.findRecipeNode(jsonBlock);
                 if (recipeObj != null) {
                     ParsedWebRecipe candidate = new ParsedWebRecipe();
                     if (sourceUrl != null) candidate.sourceUrl = sourceUrl;
-                    populateFromJsonLd(recipeObj, candidate);
+                    SchemaOrgRecipeExtractor.populateFromJsonLd(recipeObj, candidate);
                     sanitizeNoiseFields(candidate);
                     int score = ExtractionAccuracyUtil.scoreRecipeCompleteness(candidate);
                     if (score > bestScore) {
@@ -168,34 +155,34 @@ public class WebRecipeParserUtil {
 
         // Fallback to OpenGraph / <meta> / <title> using linear-time scanning
         if (result.name.isEmpty()) {
-            String ogTitle = extractMetaContent(boundedHtml, lowerHtml, "property", "og:title");
+            String ogTitle = SchemaOrgRecipeExtractor.extractMetaContent(boundedHtml, lowerHtml, "property", "og:title");
             if (!ogTitle.isEmpty() && !isNoiseTitle(cleanHtmlText(ogTitle))) {
                 result.name = cleanImportedTitle(cleanHtmlText(ogTitle));
             }
         }
         if (result.name.isEmpty()) {
-            String titleInner = extractTitleTagText(boundedHtml, lowerHtml);
+            String titleInner = SchemaOrgRecipeExtractor.extractTitleTagText(boundedHtml, lowerHtml);
             if (!titleInner.isEmpty() && !isNoiseTitle(cleanHtmlText(titleInner))) {
                 result.name = cleanImportedTitle(cleanHtmlText(titleInner));
             }
         }
         if (result.chef.isEmpty()) {
-            String author = extractMetaContent(boundedHtml, lowerHtml, "name", "author");
-            if (author.isEmpty()) author = extractMetaContent(boundedHtml, lowerHtml, "property", "article:author");
-            if (author.isEmpty()) author = extractMetaContent(boundedHtml, lowerHtml, "name", "twitter:creator");
-            if (author.isEmpty()) author = extractMetaContent(boundedHtml, lowerHtml, "property", "og:site_name");
+            String author = SchemaOrgRecipeExtractor.extractMetaContent(boundedHtml, lowerHtml, "name", "author");
+            if (author.isEmpty()) author = SchemaOrgRecipeExtractor.extractMetaContent(boundedHtml, lowerHtml, "property", "article:author");
+            if (author.isEmpty()) author = SchemaOrgRecipeExtractor.extractMetaContent(boundedHtml, lowerHtml, "name", "twitter:creator");
+            if (author.isEmpty()) author = SchemaOrgRecipeExtractor.extractMetaContent(boundedHtml, lowerHtml, "property", "og:site_name");
             String cleanedAuthor = cleanHtmlText(author);
             if (ExtractionAccuracyUtil.isUsableAuthor(cleanedAuthor) && !isNoiseTitle(cleanedAuthor)) {
                 result.chef = cleanedAuthor;
             }
         }
         if (result.thumbnailUrl.isEmpty() || ExtractionAccuracyUtil.isNoiseImageUrl(result.thumbnailUrl)) {
-            String ogImage = cleanHtmlText(extractMetaContent(boundedHtml, lowerHtml, "property", "og:image"));
+            String ogImage = cleanHtmlText(SchemaOrgRecipeExtractor.extractMetaContent(boundedHtml, lowerHtml, "property", "og:image"));
             if (ExtractionAccuracyUtil.isNoiseImageUrl(ogImage)) {
-                ogImage = cleanHtmlText(extractMetaContent(boundedHtml, lowerHtml, "name", "twitter:image"));
+                ogImage = cleanHtmlText(SchemaOrgRecipeExtractor.extractMetaContent(boundedHtml, lowerHtml, "name", "twitter:image"));
             }
             if (ExtractionAccuracyUtil.isNoiseImageUrl(ogImage)) {
-                String srcset = extractTagAttributeContent(boundedHtml, lowerHtml, "<img", "srcset", "");
+                String srcset = SchemaOrgRecipeExtractor.extractTagAttributeContent(boundedHtml, lowerHtml, "<img", "srcset", "");
                 if (!srcset.isEmpty()) ogImage = ExtractionAccuracyUtil.pickBestSrcsetUrl(srcset);
             }
             if (!ogImage.isEmpty() && !ExtractionAccuracyUtil.isNoiseImageUrl(ogImage)) {
@@ -203,9 +190,9 @@ public class WebRecipeParserUtil {
             }
         }
         if (result.ingredients.isEmpty() || result.instructions.isEmpty() || result.calories.isEmpty()) {
-            String description = extractMetaContent(boundedHtml, lowerHtml, "property", "og:description");
+            String description = SchemaOrgRecipeExtractor.extractMetaContent(boundedHtml, lowerHtml, "property", "og:description");
             if (description.isEmpty()) {
-                description = extractMetaContent(boundedHtml, lowerHtml, "name", "description");
+                description = SchemaOrgRecipeExtractor.extractMetaContent(boundedHtml, lowerHtml, "name", "description");
             }
             if (!description.isEmpty() && !isNoiseTitle(cleanHtmlText(description))) {
                 extractRecipeFromVideoDescription(
@@ -227,105 +214,11 @@ public class WebRecipeParserUtil {
     }
 
     public static ParsedWebRecipe parseYouTubeOEmbedJson(String json, String videoId) {
-        ParsedWebRecipe result = new ParsedWebRecipe();
-        if (videoId != null && !videoId.isEmpty()) {
-            String fallbackThumb = LinkParserUtil.getYouTubeThumbnailUrl(videoId);
-            if (fallbackThumb != null) {
-                result.thumbnailUrl = fallbackThumb;
-            }
-        }
-        if (json == null || json.trim().isEmpty()) {
-            result.needsManualEntry = true;
-            return result;
-        }
-        try {
-            JSONObject obj = new JSONObject(json);
-            String title = cleanHtmlText(obj.optString("title", ""));
-            String author = cleanHtmlText(obj.optString("author_name", ""));
-            String thumb = cleanHtmlText(obj.optString("thumbnail_url", ""));
-
-            if (!title.isEmpty() && !isNoiseTitle(title)) {
-                result.name = cleanImportedTitle(cleanYouTubeTitle(title, author));
-            }
-            if (!author.isEmpty() && !isNoiseTitle(author)) {
-                result.chef = author;
-            }
-            if (!thumb.isEmpty()) {
-                result.thumbnailUrl = thumb;
-            }
-            if (result.category.isEmpty() && !result.name.isEmpty()) {
-                result.category = mapWebCategoryToAppCategory(result.name);
-            }
-        } catch (JSONException | RuntimeException ignored) {
-            result.importBlocked = isBlockedOrLoginWallHtml(json.toLowerCase(Locale.ROOT));
-        }
-        result.needsManualEntry = result.name.isEmpty();
-        return result;
+        return SocialCaptionParser.parseYouTubeOEmbedJson(json, videoId);
     }
 
-
-    /**
-     * Parses a TikTok/X/Pinterest oEmbed JSON response. TikTok and Pinterest
-     * carry the caption in {@code title}; X carries the post text inside the
-     * embed {@code html} blockquote. The caption is run through the same
-     * description extractor as YouTube/Instagram, so ingredients and steps
-     * written in the caption are picked up.
-     */
     public static ParsedWebRecipe parseSocialOEmbedJson(String json) {
-        ParsedWebRecipe result = new ParsedWebRecipe();
-        if (json == null || json.trim().isEmpty()) {
-            result.needsManualEntry = true;
-            return result;
-        }
-        try {
-            JSONObject obj = new JSONObject(json);
-            String author = cleanHtmlText(obj.optString("author_name", ""));
-            if (!author.isEmpty() && !isNoiseTitle(author)) {
-                result.chef = author;
-            }
-            String thumb = cleanHtmlText(obj.optString("thumbnail_url", ""));
-            if (!thumb.isEmpty()) {
-                result.thumbnailUrl = thumb;
-            }
-            String caption = cleanHtmlTextPreservingNewlines(obj.optString("title", ""));
-            if (caption.isEmpty()) {
-                caption = extractOEmbedHtmlText(obj.optString("html", ""));
-            }
-            if (!caption.isEmpty() && !isNoiseTitle(cleanHtmlText(caption))) {
-                extractRecipeFromVideoDescription(caption, result);
-                if (result.name.isEmpty()) {
-                    String firstLine = cleanImportedTitle(firstMeaningfulLine(caption));
-                    if (!firstLine.isEmpty() && !isNoiseTitle(firstLine)) {
-                        result.name = firstLine.length() > MAX_INSTAGRAM_TITLE_LENGTH
-                                ? firstLine.substring(0, MAX_INSTAGRAM_TITLE_LENGTH).trim()
-                                : firstLine;
-                    }
-                }
-            }
-            if (result.category.isEmpty() && !result.name.isEmpty()) {
-                result.category = mapWebCategoryToAppCategory(result.name);
-            }
-        } catch (JSONException | RuntimeException ignored) {
-            result.importBlocked = isBlockedOrLoginWallHtml(json.toLowerCase(Locale.ROOT));
-        }
-        sanitizeNoiseFields(result);
-        result.needsManualEntry = result.name.isEmpty();
-        return result;
-    }
-
-    /** Post text from an oEmbed embed snippet (X puts it in the first {@code <p>}). */
-    private static String extractOEmbedHtmlText(String html) {
-        if (html == null || html.isEmpty()) return "";
-        String lower = html.toLowerCase(Locale.ROOT);
-        int pStart = lower.indexOf("<p");
-        if (pStart >= 0) {
-            int tagEnd = html.indexOf('>', pStart);
-            int pEnd = lower.indexOf("</p>", tagEnd);
-            if (tagEnd >= 0 && pEnd > tagEnd) {
-                return cleanHtmlTextPreservingNewlines(html.substring(tagEnd + 1, pEnd));
-            }
-        }
-        return "";
+        return SocialCaptionParser.parseSocialOEmbedJson(json);
     }
 
     public static ParsedWebRecipe parseYouTubeHtml(String html, String videoId) {
@@ -334,290 +227,11 @@ public class WebRecipeParserUtil {
 
     public static ParsedWebRecipe parseYouTubeHtml(
             String html, String videoId, String sourceUrl, String preferredLanguage) {
-        ParsedWebRecipe result = new ParsedWebRecipe();
-        if (sourceUrl != null && !sourceUrl.isEmpty()) result.sourceUrl = sourceUrl;
-        if (videoId != null && !videoId.isEmpty()) {
-            String fallbackThumb = LinkParserUtil.getYouTubeThumbnailUrl(videoId);
-            if (fallbackThumb != null) {
-                result.thumbnailUrl = fallbackThumb;
-            }
-        }
-        if (html == null || html.trim().isEmpty()) {
-            result.needsManualEntry = true;
-            return result;
-        }
-
-        String boundedHtml = html.length() > MAX_HTML_LENGTH ? html.substring(0, MAX_HTML_LENGTH) : html;
-        String lowerHtml = boundedHtml.toLowerCase(Locale.ROOT);
-        result.importBlocked = isBlockedOrLoginWallHtml(lowerHtml);
-
-        String ogTitle = extractMetaContent(boundedHtml, lowerHtml, "property", "og:title");
-        if (ogTitle.isEmpty()) {
-            ogTitle = extractTitleTagText(boundedHtml, lowerHtml);
-        }
-        // Cleaned below, once the channel name is known, so a channel name
-        // repeated in the title can be dropped without losing the chef field.
-        String rawTitle = cleanHtmlText(ogTitle);
-
-        String ogImage = extractMetaContent(boundedHtml, lowerHtml, "property", "og:image");
-        if (!ogImage.isEmpty()) {
-            result.thumbnailUrl = cleanHtmlText(ogImage);
-        }
-
-        String authorName = extractTagAttributeContent(boundedHtml, lowerHtml, "<link", "itemprop", "name");
-        if (authorName.isEmpty()) {
-            authorName = extractMetaContent(boundedHtml, lowerHtml, "itemprop", "name");
-        }
-        if (authorName.isEmpty()) {
-            authorName = extractJsonStringProperty(boundedHtml, "\"ownerChannelName\"");
-        }
-        if (authorName.isEmpty()) {
-            authorName = extractJsonStringProperty(boundedHtml, "\"author\"");
-        }
-        if (!authorName.isEmpty() && !isNoiseTitle(cleanHtmlText(authorName))) {
-            result.chef = cleanHtmlText(authorName);
-        }
-
-        String cleanedTitle = cleanImportedTitle(cleanYouTubeTitle(rawTitle, result.chef));
-        if (!cleanedTitle.isEmpty() && !isNoiseTitle(cleanedTitle)) {
-            result.name = cleanedTitle;
-        }
-
-        String description = extractJsonStringProperty(boundedHtml, "\"shortDescription\"");
-        if (description.isEmpty()) {
-            description = extractMetaContent(boundedHtml, lowerHtml, "property", "og:description");
-        }
-        if (description.isEmpty()) {
-            description = extractMetaContent(boundedHtml, lowerHtml, "name", "description");
-        }
-        if (!description.isEmpty() && !isNoiseTitle(cleanHtmlText(description))) {
-            extractRecipeFromVideoDescription(
-                    cleanHtmlTextPreservingNewlines(description), result, preferredLanguage);
-        }
-
-        // Fallback: mine pinned creator comment when description omits ingredients or steps.
-        if (result.ingredients.isEmpty() || result.instructions.isEmpty()) {
-            String pinned = VideoSignalExtractor.extractYouTubePinnedCommentText(boundedHtml);
-            if (!pinned.isEmpty()) {
-                extractRecipeFromVideoDescription(pinned, result, preferredLanguage);
-            }
-        }
-
-        // Extract YouTube chapters & intro skip timestamp + caption tracks
-        java.util.List<VideoSignalExtractor.ChapterMarker> chapters =
-                VideoSignalExtractor.extractYouTubeChapters(boundedHtml);
-        if (!chapters.isEmpty()) {
-            result.chapterMarkers = chapters;
-            result.introSkipSeconds = VideoSignalExtractor.detectIntroSkipSeconds(chapters);
-        }
-        String capLang = (preferredLanguage == null || preferredLanguage.trim().isEmpty())
-                ? "en" : preferredLanguage.trim().toLowerCase(Locale.ROOT);
-        result.captionTracks = VideoSignalExtractor.extractYouTubeCaptionTracks(boundedHtml, capLang);
-        if (videoId != null && !videoId.isEmpty()) {
-            String bestThumb = "https://img.youtube.com/vi/" + videoId + "/hqdefault.jpg";
-            if (result.thumbnailUrl.isEmpty()) {
-                result.thumbnailUrl = bestThumb;
-            }
-        }
-
-        sanitizeNoiseFields(result);
-        if (!result.name.isEmpty()) result.importBlocked = false;
-        result.needsManualEntry = result.name.isEmpty();
-        if (result.category.isEmpty() && (!result.name.isEmpty() || !result.notes.isEmpty())) {
-            result.category = mapWebCategoryToAppCategory(result.name + " " + result.notes);
-            result.categoryGuessed = true;
-        }
-        return result;
+        return SocialCaptionParser.parseYouTubeHtml(html, videoId, sourceUrl, preferredLanguage);
     }
 
-    private static final String YOUTUBE_TITLE_LANGUAGES =
-            "hindi|english|urdu|bengali|bangla|tamil|telugu|kannada|malayalam|marathi"
-                    + "|gujarati|punjabi|odia|oriya|assamese|hinglish";
-
-    private static final Pattern YOUTUBE_TITLE_BRACKET_TAG = Pattern.compile(
-            "^(.*?)[\\s\\-\\u2013\\u2014|\\u2022\\u00b7:]*[\\(\\[]([^\\(\\)\\[\\]]+)[\\)\\]][.!]*$");
-    private static final Pattern YOUTUBE_TITLE_SEPARATOR_SEGMENT = Pattern.compile(
-            "^(.*?)\\s*[-\\u2013\\u2014\\u2022\\u00b7:]\\s*([^-\\u2013\\u2014\\u2022\\u00b7:|]+)$");
-    private static final Pattern YOUTUBE_TITLE_BARE_EPISODE = Pattern.compile(
-            "(?i)^(.*?)[\\s\\-\\u2013\\u2014|\\u2022\\u00b7:]+(?:ep\\.?|episode|part)\\s*#?\\s*\\d+$");
-    private static final Pattern YOUTUBE_TITLE_BARE_TAG = Pattern.compile(
-            "(?i)^(.*?)\\s+(?:full video|official video|full recipe|in (?:"
-                    + YOUTUBE_TITLE_LANGUAGES + "))$");
-    private static final Pattern YOUTUBE_TITLE_EPISODE_SEGMENT = Pattern.compile(
-            "(?:ep|episode|part) ?#?\\d+");
-    private static final Pattern YOUTUBE_TITLE_LANGUAGE_SEGMENT = Pattern.compile(
-            "(?:recipe in |in )?(?:" + YOUTUBE_TITLE_LANGUAGES + ")(?: recipe| subtitles)?"
-                    + "|with (?:" + YOUTUBE_TITLE_LANGUAGES + ") subtitles");
-
-    /**
-     * Cleans a YouTube video title for use as a recipe name.
-     *
-     * <p>Only trailing clutter is removed, repeatedly, so stacked suffixes such as
-     * {@code "Paneer - Recipe in Hindi | Chef Name (Full Video) EP 12 - YouTube"}
-     * collapse to {@code "Paneer"}:
-     * <ul>
-     *   <li>{@code - YouTube} / {@code | YouTube} and other separator variants;</li>
-     *   <li>the channel name repeated after a separator or in brackets, when the
-     *       channel is known (it is stored separately as the chef);</li>
-     *   <li>language tags ({@code - Recipe in Hindi}, {@code (in Tamil)},
-     *       {@code | Hindi Recipe}) and format tags ({@code (Full Video)},
-     *       {@code - Official Video}, {@code [Full Recipe]});</li>
-     *   <li>episode markers ({@code EP 12}, {@code Episode 3}, {@code Part 2});</li>
-     *   <li>a short final pipe segment, which on YouTube is an attribution/tag
-     *       separator ({@code | Chef Name}) rather than part of the dish name.</li>
-     * </ul>
-     *
-     * <p>Decisions to avoid stripping meaningful words: a dash/colon segment is
-     * only removed when it matches a known tag or the channel, so
-     * {@code "Dal Tadka - Restaurant Style"} is kept whole; bracketed text is
-     * only removed when it is a known tag, so {@code "(No Onion No Garlic)"}
-     * stays; a pipe segment containing digits (e.g. {@code | 15 Minute Recipe})
-     * or a cooking descriptor (e.g. {@code | Dhaba Style}), or longer than four
-     * words, is kept unless it matches the channel or a known tag. Clickbait
-     * wording inside the title itself is left alone. A title that is only
-     * clutter (e.g. just the channel name) cleans to an empty string.
-     */
     static String cleanYouTubeTitle(String title, String channelName) {
-        if (title == null) return "";
-        String channel = channelName == null ? "" : channelName.trim();
-        String cleaned = stripDanglingYouTubeTitleSeparators(title.trim());
-        for (int i = 0; i < 10 && !cleaned.isEmpty(); i++) {
-            if (isYouTubeTitleSuffixSegment(cleaned, channel)) {
-                return "";
-            }
-            String next = stripOneYouTubeTitleSuffix(cleaned, channel);
-            if (next.equals(cleaned)) break;
-            cleaned = stripDanglingYouTubeTitleSeparators(next);
-        }
-        return cleaned;
-    }
-
-    private static String stripOneYouTubeTitleSuffix(String title, String channel) {
-        Matcher bracket = YOUTUBE_TITLE_BRACKET_TAG.matcher(title);
-        if (bracket.matches() && isYouTubeTitleSuffixSegment(bracket.group(2), channel)) {
-            return bracket.group(1).trim();
-        }
-
-        int pipe = title.lastIndexOf('|');
-        if (pipe > 0) {
-            String head = title.substring(0, pipe).trim();
-            String tail = title.substring(pipe + 1).trim();
-            if (!head.isEmpty() && (isYouTubeTitleSuffixSegment(tail, channel)
-                    || isShortYouTubePipeAttribution(tail))) {
-                return head;
-            }
-        }
-
-        Matcher segment = YOUTUBE_TITLE_SEPARATOR_SEGMENT.matcher(title);
-        if (segment.matches() && !segment.group(1).trim().isEmpty()
-                && isYouTubeTitleSuffixSegment(segment.group(2), channel)) {
-            return segment.group(1).trim();
-        }
-
-        Matcher episode = YOUTUBE_TITLE_BARE_EPISODE.matcher(title);
-        if (episode.matches() && !episode.group(1).trim().isEmpty()) {
-            return episode.group(1).trim();
-        }
-
-        Matcher bareTag = YOUTUBE_TITLE_BARE_TAG.matcher(title);
-        if (bareTag.matches() && !bareTag.group(1).trim().isEmpty()) {
-            return bareTag.group(1).trim();
-        }
-
-        return title;
-    }
-
-    private static boolean isYouTubeTitleSuffixSegment(String segment, String channel) {
-        String normalized = normalizeYouTubeTitleSegment(segment);
-        if (normalized.isEmpty() || normalized.equals("youtube")) {
-            return true;
-        }
-        String normalizedChannel = normalizeYouTubeTitleSegment(channel);
-        if (!normalizedChannel.isEmpty()) {
-            if (normalized.equals(normalizedChannel)) {
-                return true;
-            }
-            if (normalized.startsWith(normalizedChannel + " ")) {
-                String rest = normalized.substring(normalizedChannel.length() + 1);
-                if (rest.equals("recipes") || rest.equals("recipe") || rest.equals("kitchen")
-                        || rest.equals("cooking") || rest.equals("official")
-                        || rest.equals("channel") || rest.equals("food") || rest.equals("foods")) {
-                    return true;
-                }
-            }
-        }
-        switch (normalized) {
-            case "full video":
-            case "official video":
-            case "full recipe":
-            case "full recipe video":
-            case "recipe video":
-            case "video recipe":
-            case "cooking video":
-            case "official recipe":
-            case "with subtitles":
-            case "subtitles":
-            case "hd":
-            case "full hd":
-            case "4k":
-                return true;
-            default:
-                break;
-        }
-        return YOUTUBE_TITLE_EPISODE_SEGMENT.matcher(normalized).matches()
-                || YOUTUBE_TITLE_LANGUAGE_SEGMENT.matcher(normalized).matches();
-    }
-
-    private static boolean isShortYouTubePipeAttribution(String tail) {
-        String normalized = normalizeYouTubeTitleSegment(tail);
-        if (normalized.isEmpty()) return true;
-        for (int i = 0; i < normalized.length(); i++) {
-            if (Character.isDigit(normalized.charAt(i))) return false;
-        }
-        String[] words = normalized.split(" ");
-        if (words.length > 4) return false;
-        for (String word : words) {
-            switch (word) {
-                case "style":
-                case "homemade":
-                case "authentic":
-                case "traditional":
-                case "restaurant":
-                case "dhaba":
-                case "creamy":
-                case "crispy":
-                case "spicy":
-                case "healthy":
-                case "instant":
-                    return false;
-                default:
-                    break;
-            }
-        }
-        return true;
-    }
-
-    private static String normalizeYouTubeTitleSegment(String segment) {
-        if (segment == null) return "";
-        String normalized = segment.trim().toLowerCase(Locale.ROOT)
-                .replace("&", " and ")
-                .replaceAll("[-\\u2013\\u2014]", " ")
-                .replaceAll("[.!,'\"@()\\[\\]]", "")
-                .replaceAll("\\s+", " ")
-                .trim();
-        return normalized;
-    }
-
-    private static String stripDanglingYouTubeTitleSeparators(String title) {
-        String cleaned = title.trim();
-        while (!cleaned.isEmpty() && "-–—|•·:;, ".indexOf(cleaned.charAt(0)) >= 0) {
-            cleaned = cleaned.substring(1).trim();
-        }
-        while (!cleaned.isEmpty()
-                && "-–—|•·:;, ".indexOf(cleaned.charAt(cleaned.length() - 1)) >= 0) {
-            cleaned = cleaned.substring(0, cleaned.length() - 1).trim();
-        }
-        return cleaned;
+        return SocialCaptionParser.cleanYouTubeTitle(title, channelName);
     }
 
     public static ParsedWebRecipe parseInstagramHtml(String html) {
@@ -626,324 +240,17 @@ public class WebRecipeParserUtil {
 
     public static ParsedWebRecipe parseInstagramHtml(
             String html, String sourceUrl, String preferredLanguage) {
-        ParsedWebRecipe result = new ParsedWebRecipe();
-        if (sourceUrl != null && !sourceUrl.isEmpty()) result.sourceUrl = sourceUrl;
-        if (html == null || html.trim().isEmpty()) {
-            result.needsManualEntry = true;
-            return result;
-        }
-
-        String boundedHtml = html.length() > MAX_HTML_LENGTH ? html.substring(0, MAX_HTML_LENGTH) : html;
-        String lowerHtml = boundedHtml.toLowerCase(Locale.ROOT);
-        result.importBlocked = isBlockedOrLoginWallHtml(lowerHtml);
-
-        String ogTitle = cleanHtmlTextPreservingNewlines(
-                extractMetaContent(boundedHtml, lowerHtml, "property", "og:title"));
-        String ogDesc = cleanHtmlTextPreservingNewlines(
-                extractMetaContent(boundedHtml, lowerHtml, "property", "og:description"));
-        if (ogDesc.isEmpty()) {
-            ogDesc = cleanHtmlTextPreservingNewlines(
-                    extractMetaContent(boundedHtml, lowerHtml, "name", "description"));
-        }
-        ogDesc = unescapeLiteralNewlines(ogDesc);
-        ogTitle = unescapeLiteralNewlines(ogTitle);
-        String ogImage = extractMetaContent(boundedHtml, lowerHtml, "property", "og:image");
-        if (!ogImage.isEmpty()) {
-            result.thumbnailUrl = cleanHtmlText(ogImage);
-        }
-
-        // Common Instagram og:title / og:description header formats:
-        // "Chef Name on Instagram: \"Recipe caption...\""
-        // "12K likes, 50 comments - username on Month Day, Year: \"Recipe caption...\""
-        String captionSource = !ogDesc.isEmpty() ? ogDesc : ogTitle;
-        String extractedCaption = captionSource;
-
-        int colonQuote = captionSource.indexOf(": \"");
-        if (colonQuote > 0 && colonQuote < 180) {
-            String header = captionSource.substring(0, colonQuote).trim();
-            extractedCaption = captionSource.substring(colonQuote + 3);
-            if (extractedCaption.endsWith("\"")) {
-                extractedCaption = extractedCaption.substring(0, extractedCaption.length() - 1);
-            }
-            String chefCandidate = extractInstagramAuthorFromHeader(header);
-            if (!chefCandidate.isEmpty()) {
-                result.chef = chefCandidate;
-            }
-        } else if (!ogTitle.isEmpty()) {
-            String titleChef = extractInstagramAuthorFromHeader(ogTitle);
-            if (!titleChef.isEmpty()) {
-                result.chef = titleChef;
-                if (ogDesc.isEmpty()) {
-                    extractedCaption = "";
-                }
-            }
-        }
-
-        // Fallback for /embed/captioned/ HTML pages when login wall omits OpenGraph tags
-        if (result.chef.isEmpty()) {
-            String embedAuthor = extractInstagramEmbedUsernameText(boundedHtml, lowerHtml);
-            if (embedAuthor.isEmpty()) {
-                embedAuthor = extractJsonStringProperty(boundedHtml, "\"full_name\"");
-            }
-            if (embedAuthor.isEmpty()) {
-                embedAuthor = extractJsonStringProperty(boundedHtml, "\"username\"");
-            }
-            if (!embedAuthor.isEmpty()) {
-                result.chef = cleanHtmlText(embedAuthor);
-            }
-        }
-
-        String embedCaption = "";
-        int captionClassIdx = lowerHtml.indexOf("class=\"caption\"");
-        if (captionClassIdx < 0) {
-            captionClassIdx = lowerHtml.indexOf("class='caption'");
-        }
-        if (captionClassIdx >= 0) {
-            embedCaption = extractInstagramEmbedCaption(boundedHtml, lowerHtml, captionClassIdx, result.chef);
-        }
-        if ((extractedCaption.isEmpty() || isInstagramLoginNoise(extractedCaption)) && !embedCaption.isEmpty()) {
-            extractedCaption = embedCaption;
-        }
-
-        if (result.thumbnailUrl.isEmpty()) {
-            String embedImg = extractInstagramEmbedImage(boundedHtml, lowerHtml);
-            if (!embedImg.isEmpty()) {
-                result.thumbnailUrl = embedImg;
-            }
-        }
-
-        if (!extractedCaption.isEmpty() && !isInstagramLoginNoise(extractedCaption)) {
-            String cleanedCaption = cleanInstagramCaption(extractedCaption);
-            extractRecipeFromVideoDescription(cleanedCaption, result, preferredLanguage);
-            String firstLine = cleanImportedTitle(firstMeaningfulLine(cleanedCaption));
-            if (!firstLine.isEmpty() && !isInstagramLoginNoise(firstLine)) {
-                result.name = cleanInstagramTitle(firstLine);
-            }
-        }
-
-        if (result.name.isEmpty() && !ogTitle.isEmpty() && !isInstagramLoginNoise(ogTitle)
-                && extractInstagramAuthorFromHeader(ogTitle).isEmpty()) {
-            String fallbackTitle = cleanImportedTitle(stripSuffixIgnoreCase(cleanHtmlText(ogTitle), " on Instagram"));
-            if (!fallbackTitle.isEmpty() && !isInstagramLoginNoise(fallbackTitle)
-                    && !fallbackTitle.equalsIgnoreCase(result.chef)) {
-                result.name = cleanInstagramTitle(fallbackTitle);
-            }
-        }
-
-        sanitizeNoiseFields(result);
-        if (!result.name.isEmpty()) result.importBlocked = false;
-        result.needsManualEntry = result.name.isEmpty();
-        if (result.category.isEmpty() && (!result.name.isEmpty() || !result.notes.isEmpty())) {
-            // Hashtags are removed from the imported text, but words such as
-            // "breakfast" or "dessert" in them are still useful category hints.
-            result.category = mapWebCategoryToAppCategory(
-                    result.name + " " + result.notes + " " + extractHashtagWords(extractedCaption));
-        }
-        return result;
-    }
-
-    // Section modes used by extractRecipeFromVideoDescription.
-    private static final int MODE_GENERAL = 0;
-    private static final int MODE_INGREDIENTS = 1;
-    private static final int MODE_INSTRUCTIONS = 2;
-    private static final int MODE_NOTES = 3;
-    private static final int MODE_CHAPTERS = 4;
-
-    private static final Set<String> INGREDIENT_HEADERS = new HashSet<>(Arrays.asList(
-            "ingredient", "ingredients", "ingredient list", "ingredients list",
-            "ingredients needed", "ingredients required", "what you need",
-            "you will need", "you ll need", "shopping list",
-            "सामग्री", "आवश्यक सामग्री", "ज़रूरी सामग्री", "जरूरी सामग्री",
-            "सामग्री सूची", "लगने वाली सामग्री", "आवश्यक चीजें", "आवश्यक चीज़ें",
-            "samagri", "aavashyak samagri", "avashyak samagri", "zaruri samagri",
-            "zaroori samagri", "samagri list", "lagne wali samagri",
-            "kya kya chahiye", "kya chahiye", "chahiye hoga",
-            "aavashyak cheezein", "zaruri cheezein", "zaroori cheezein",
-            "साहित्य", "लागणारे साहित्य", "સામગ્રી", "જરૂરી સામગ્રી",
-            "தேவையான பொருட்கள்", "பொருட்கள்", "উপকরণ", "প্রয়োজনীয় উপকরণ"
-    ));
-
-    private static final Set<String> INSTRUCTION_HEADERS = new HashSet<>(Arrays.asList(
-            "instruction", "instructions", "method", "directions", "direction",
-            "steps", "step by step", "preparation", "how to make", "how to prepare",
-            "procedure", "cooking instructions", "recipe steps", "cooking method",
-            "method of preparation", "lets cook", "let s cook",
-            "विधि", "बनाने की विधि", "तैयारी", "बनाने का तरीका", "कैसे बनाएं",
-            "कैसे बनायें", "पकाने की विधि", "रेसिपी विधि", "बनाने की प्रक्रिया",
-            "vidhi", "banane ki vidhi", "banane ka tarika", "banane ka tareeka",
-            "kaise banaye", "kaise banayein", "kaise banayen", "tarika", "tareeka",
-            "tayari", "taiyari", "pakane ki vidhi", "recipe banane ki vidhi",
-            "banane ke steps", "banane ki process",
-            "कृती", "रीती", "બનાવવાની રીત", "રીત",
-            "செய்முறை", "செய்யும் முறை", "প্রণালী", "তৈরির পদ্ধতি"
-    ));
-
-    private static final Set<String> NOTES_HEADERS = new HashSet<>(Arrays.asList(
-            "note", "notes", "tip", "tips", "pro tip", "pro tips", "chef tip",
-            "serving suggestion", "serving suggestions",
-            "नोट्स", "टिप्स", "सुझाव", "परोसने का सुझाव",
-            "sujhav", "parosne ka sujhav", "khaas baat", "खास बात"
-    ));
-
-    private static final Set<String> CHAPTER_HEADERS = new HashSet<>(Arrays.asList(
-            "chapter", "chapters", "timestamp", "timestamps", "timeline",
-            "अध्याय", "चैप्टर", "समय सूची"
-    ));
-
-    private static final Set<String> QUANTITY_WORDS = new HashSet<>(Arrays.asList(
-            "a", "an", "half", "quarter", "one", "two", "three", "four", "five",
-            "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
-            "ek", "do", "teen", "tin", "chaar", "char", "paanch", "panch",
-            "chhe", "chhah", "saat", "aath", "nau", "das",
-            "aadha", "adha", "aadhi", "adhi", "paav", "pav",
-            "एक", "दो", "तीन", "चार", "पांच", "पाँच", "छह", "सात", "आठ", "नौ",
-            "दस", "आधा", "आधी", "पाव"
-    ));
-
-    private static final Set<String> QUANTITY_UNITS = new HashSet<>(Arrays.asList(
-            "cup", "cups", "tbsp", "tbs", "tsp", "teaspoon", "teaspoons",
-            "tablespoon", "tablespoons", "gram", "grams", "g", "gm", "gms",
-            "kg", "kilogram", "kilograms", "ml", "millilitre", "millilitres",
-            "milliliter", "milliliters", "l", "litre", "litres", "liter", "liters",
-            "pinch", "pinches", "handful", "piece", "pieces", "slice", "slices",
-            "clove", "cloves", "inch", "inches", "cm", "mm", "packet", "packets",
-            "pack", "can", "cans", "bunch", "bunches", "sprig", "sprigs",
-            "stick", "sticks", "bowl", "bowls", "glass", "glasses", "katori",
-            "chamach", "chammach", "bada", "bade", "chhota", "chhote", "chota",
-            "कप", "चम्मच", "बड़ा", "बड़े", "छोटा", "छोटे", "ग्राम", "किलो",
-            "मिली", "लीटर", "चुटकी", "कटोरी", "गिलास", "टुकड़ा", "टुकड़े",
-            "दाना", "दाने"
-    ));
-
-    private static final Set<String> NOT_INGREDIENT_AFTER_QUANTITY = new HashSet<>(Arrays.asList(
-            "minute", "minutes", "min", "mins", "second", "seconds", "sec", "secs",
-            "hour", "hours", "hr", "hrs", "serving", "servings", "people",
-            "person", "persons", "calorie", "calories", "kcal", "degree", "degrees",
-            "way", "ways", "tip", "tips", "reason", "reasons", "step", "steps",
-            "time", "times", "day", "days", "week", "weeks", "year", "years",
-            "मिनट", "सेकंड", "घंटा", "घंटे", "लोग", "सर्विंग"
-    ));
-
-    private static final Set<String> COOKING_VERBS = new HashSet<>(Arrays.asList(
-            "add", "bake", "beat", "blend", "boil", "bring", "brush", "chop",
-            "coat", "cook", "cover", "crush", "cut", "drain", "drizzle", "flip",
-            "fold", "fry", "garnish", "grate", "grease", "grill", "grind", "heat",
-            "knead", "layer", "let", "lower", "marinate", "mash", "melt", "mix",
-            "peel", "place", "pour", "preheat", "press", "reduce", "remove",
-            "rest", "rinse", "roast", "roll", "saute", "sauté", "season", "serve",
-            "set", "shape", "simmer", "slice", "soak", "spread", "sprinkle",
-            "seal", "steam", "stir", "strain", "stuff", "temper", "toast", "toss",
-            "assemble", "close", "divide", "dust", "fill", "flatten", "repeat",
-            "reserve", "return", "scatter", "squeeze", "wrap",
-            "transfer", "turn", "uncover", "warm", "wash", "whisk",
-            "dalein", "daalein", "dalen", "daalen", "milayein", "milayen",
-            "pakayein", "pakayen", "bhunein", "bhunen", "ubalein", "ubalen",
-            "kaatein", "katein", "gholein", "gholen", "lagayein", "lagayen",
-            "rakhein", "rakhen", "dhakein", "dhaken", "chalayein", "chalayen",
-            "parosein", "parosen", "sajayein", "sajayen", "nikalein", "nikalen",
-            "chhanein", "chhanen", "karein", "karen", "kijiye", "gundhein", "belain", "belein", "sekain", "sekein",
-            "डालें", "डालिए", "मिलाएं", "मिलाएँ", "मिलाइए", "पकाएं", "पकाएँ",
-            "भूनें", "उबालें", "काटें", "घोलें", "लगाएं", "लगाएँ", "रखें", "ढकें",
-            "चलाएं", "चलाएँ", "परोसें", "सजाएं", "सजाएँ", "निकालें", "छानें",
-            "गूंथें", "बेलें", "सेंकें", "गरम", "तड़का", "करें", "कीजिए", "करिए"
-    ));
-
-    // Hindi/Hinglish imperative verbs, which end the clause rather than
-    // starting it. Kept separate so English nouns that double as verbs
-    // ("coriander for garnish") are not read as steps.
-    private static final Set<String> VERB_FINAL_WORDS = new HashSet<>(Arrays.asList(
-            "dalein", "daalein", "dalen", "daalen", "milayein", "milayen",
-            "pakayein", "pakayen", "bhunein", "bhunen", "ubalein", "ubalen",
-            "kaatein", "katein", "gholein", "gholen", "lagayein", "lagayen",
-            "rakhein", "rakhen", "dhakein", "dhaken", "chalayein", "chalayen",
-            "parosein", "parosen", "sajayein", "sajayen", "nikalein", "nikalen",
-            "chhanein", "chhanen", "karein", "karen", "kijiye",
-            "gundhein", "belain", "belein", "sekain", "sekein",
-            "डालें", "डालिए", "मिलाएं", "मिलाएँ", "मिलाइए", "पकाएं", "पकाएँ",
-            "भूनें", "उबालें", "काटें", "घोलें", "लगाएं", "लगाएँ", "रखें", "ढकें",
-            "चलाएं", "चलाएँ", "परोसें", "सजाएं", "सजाएँ", "निकालें", "छानें",
-            "गूंथें", "बेलें", "सेंकें", "करें", "कीजिए", "करिए"
-    ));
-
-    private static final Set<String> CHAPTER_ACTION_WORDS = new HashSet<>(Arrays.asList(
-            "making", "preparing", "preparation", "frying", "cooking", "baking",
-            "mixing", "kneading", "rolling", "tempering", "garnishing", "serving",
-            "assembling", "assembly", "heating", "boiling", "chopping",
-            "marinating", "soaking", "grinding", "shaping", "steaming",
-            "roasting", "grilling", "sauteing", "sautéing", "plating",
-            "बनाना", "तैयारी", "तड़का", "परोसना", "banana", "tayari", "tadka", "parosna"
-    ));
-
-    private static final Set<String> INGREDIENT_DESCRIPTORS = new HashSet<>(Arrays.asList(
-            "finely", "roughly", "thinly", "freshly", "coarsely", "chopped",
-            "diced", "sliced", "grated", "minced", "crushed", "washed", "soaked",
-            "drained", "peeled", "boiled", "roasted", "ground", "optional",
-            "divided", "softened", "melted", "beaten", "sifted", "deveined",
-            "trimmed", "halved", "quartered", "cubed", "shredded", "crumbled",
-            "rinsed", "patted", "plus", "with", "approx", "approximately",
-            "बारीक", "कटा", "कटी", "कसे", "पिसा", "पिसी", "उबला", "उबली",
-            "barik", "kata", "kati", "pisa", "pisi", "ubla", "ubli"
-    ));
-
-    private static final Set<String> SUBSECTION_WORDS = new HashSet<>(Arrays.asList(
-            "dough", "batter", "filling", "sauce", "tempering", "tadka", "topping",
-            "garnish", "marinade", "masala", "gravy", "frosting", "icing",
-            "syrup", "stuffing", "coating", "salad", "raita", "chutney", "chatni",
-            "serving", "assembly", "plating", "base", "crust", "glaze", "dip",
-            "आटा", "घोल", "भरावन", "तड़का", "सॉस", "चटनी", "गार्निश", "मैरिनेड",
-            "मसाला", "aata", "atta", "ghol", "bharawan"
-    ));
-
-    private static class HeaderMatch {
-        int mode;
-        String inline = "";
-    }
-
-    private static class SubsectionMatch {
-        String title = "";
-        String inline = "";
-        boolean qualified;
+        return SocialCaptionParser.parseInstagramHtml(html, sourceUrl, preferredLanguage);
     }
 
     /** Clears login/consent/private-wall text so it is never saved as recipe data. */
     public static void sanitizeNoiseFields(ParsedWebRecipe result) {
-        if (result == null) return;
-        if (isNoiseTitle(result.name)) result.name = "";
-        if (isNoiseTitle(result.chef)) result.chef = "";
-        if (isNoiseTitle(result.notes)) result.notes = "";
+        HtmlTextSanitizer.sanitizeNoiseFields(result);
     }
 
     /** Titles/headers that are platform walls, not recipe or author names. */
     public static boolean isNoiseTitle(String text) {
-        if (text == null) return true;
-        String lower = text.trim().toLowerCase(Locale.ROOT);
-        if (lower.isEmpty()) return true;
-        return lower.equals("instagram") || lower.equals("youtube")
-                || lower.equals("login") || lower.equals("log in") || lower.equals("sign in")
-                || lower.startsWith("login ") || lower.startsWith("login \u2022")
-                || lower.startsWith("log in ") || lower.startsWith("log in \u2022")
-                || lower.startsWith("sign in ") || lower.startsWith("sign in \u2022")
-                || lower.startsWith("create an account")
-                || lower.startsWith("before you continue")
-                || lower.contains("log in to instagram")
-                || lower.contains("login to instagram")
-                || lower.contains("please log in")
-                || lower.contains("log in to continue")
-                || lower.contains("login required")
-                || lower.contains("sign in to confirm")
-                || lower.equals("private video") || lower.startsWith("private video ")
-                || lower.equals("video unavailable") || lower.startsWith("video unavailable")
-                || lower.contains("this video is private")
-                || lower.contains("this account is private")
-                || lower.contains("page isn't available")
-                || lower.contains("page isn\u2019t available")
-                || lower.contains("sorry, this page")
-                || lower.equals("consent") || lower.startsWith("consent \u2022")
-                || lower.contains("unusual traffic")
-                || lower.contains("are you a robot")
-                || lower.contains("लॉग इन") || lower.contains("साइन इन")
-                || lower.contains("वीडियो उपलब्ध नहीं") || lower.contains("लॉगिन करा")
-                || lower.contains("லாக் இன்") || lower.contains("লগ ইন");
+        return HtmlTextSanitizer.isNoiseTitle(text);
     }
 
     /**
@@ -952,435 +259,39 @@ public class WebRecipeParserUtil {
      * Input is expected to be lower-cased HTML (or a short error body).
      */
     public static boolean isBlockedOrLoginWallHtml(String lowerHtml) {
-        if (lowerHtml == null || lowerHtml.isEmpty()) return false;
-        return lowerHtml.contains("login \u2022 instagram")
-                || lowerHtml.contains("log in to instagram")
-                || lowerHtml.contains("create an account or log in")
-                || lowerHtml.contains("accounts/login")
-                || lowerHtml.contains("this account is private")
-                || lowerHtml.contains("sorry, this page isn't available")
-                || lowerHtml.contains("consent.youtube.com")
-                || lowerHtml.contains("consent.google.com")
-                || lowerHtml.contains("before you continue to youtube")
-                || lowerHtml.contains("sign in to confirm your age")
-                || lowerHtml.contains("sign in to confirm you")
-                || lowerHtml.contains("this video is private")
-                || lowerHtml.contains("private video")
-                || lowerHtml.contains("video unavailable")
-                || lowerHtml.contains("this video is unavailable")
-                || lowerHtml.contains("unusual traffic")
-                || lowerHtml.contains("please log in to continue")
-                || lowerHtml.contains("login required");
+        return HtmlTextSanitizer.isBlockedOrLoginWallHtml(lowerHtml);
     }
 
-    /**
-     * Parses structured recipe sections from a YouTube video description or
-     * Instagram Reel caption in linear time. Handles English, Hindi and
-     * Hinglish headers, inline comma/semicolon lists, sub-section headers
-     * ("For the dough:", "तड़के के लिए:"), timestamp/chapter lines, and
-     * quantity-first ingredient lists with no header at all. Text that does
-     * not parse as an ingredient or a step is preserved in notes instead of
-     * being dropped (social promo lines excepted).
-     */
     public static void extractRecipeFromVideoDescription(String description, ParsedWebRecipe result) {
-        extractRecipeFromVideoDescription(description, result, "en");
+        VideoDescriptionRecipeExtractor.extractRecipeFromVideoDescription(description, result);
     }
 
     public static void extractRecipeFromVideoDescription(
             String description, ParsedWebRecipe result, String preferredLanguage) {
-        if (description == null || description.trim().isEmpty() || result == null) {
-            return;
-        }
-        if (ExtractionAccuracyUtil.hasPinnedCommentCue(description)) {
-            result.hasPinnedCommentCue = true;
-        }
-        String cleanedDesc = VideoSignalExtractor.stripSponsorAndAffiliateBlocks(description);
-        String prefLang = (preferredLanguage == null || preferredLanguage.trim().isEmpty())
-                ? "en" : preferredLanguage.trim().toLowerCase(Locale.ROOT);
-        cleanedDesc = VideoSignalExtractor.deduplicateBilingualDescription(cleanedDesc, prefLang);
-        if (cleanedDesc.trim().isEmpty()) {
-            cleanedDesc = description;
-        }
-        VideoSignalExtractor.CulinarySignals culinary =
-                VideoSignalExtractor.extractCulinarySignals(cleanedDesc, result.sourceUrl);
-        if (result.yieldText.isEmpty()) result.yieldText = culinary.yieldText;
-        if (result.cookware.isEmpty()) result.cookware = culinary.cookware;
-        if (result.dietaryTags.isEmpty()) result.dietaryTags = culinary.dietaryTags;
-        if (result.occasionHint.isEmpty()) result.occasionHint = culinary.occasionHint;
-        if (result.budgetNote.isEmpty()) result.budgetNote = culinary.budgetNote;
-        if (result.whistleNote.isEmpty()) result.whistleNote = culinary.whistleNote;
-        if (result.flameNote.isEmpty()) result.flameNote = culinary.flameNote;
-        if (result.detectedTemp.isEmpty()) result.detectedTemp = culinary.detectedTemp;
-        if (result.cookTimeMinutes == 0 && culinary.detectedCookMinutes > 0) {
-            result.cookTimeMinutes = culinary.detectedCookMinutes;
-        }
-        if (result.linkedBlogUrl.isEmpty()) result.linkedBlogUrl = culinary.linkedBlogUrl;
-        if (result.companionLinks.isEmpty()) result.companionLinks = culinary.companionLinks;
-        result.isVerticalVideo = result.isVerticalVideo || culinary.isVerticalVideo;
-
-        String normalized = cleanedDesc.replace("\r\n", "\n").replace('\r', '\n');
-        normalized = splitInlineSectionHeaders(normalized);
-        String[] lines = normalized.split("\n");
-
-        StringBuilder ingredientsSb = new StringBuilder();
-        StringBuilder instructionsSb = new StringBuilder();
-        StringBuilder notesSb = new StringBuilder();
-        int mode = MODE_GENERAL;
-        int[] stepCounter = {1};
-
-        for (int i = 0; i < lines.length; i++) {
-            String rawLine = lines[i].trim();
-            if (rawLine.isEmpty()) continue;
-
-            String numericLine = ExtractionAccuracyUtil.normalizeIndicDigits(rawLine);
-            if (result.servings == 0) {
-                int parsedServings = extractServingsHint(numericLine);
-                if (parsedServings > 0) result.servings = parsedServings;
-            }
-            extractTimeHints(numericLine, result);
-
-            boolean[] hadTimestamp = {false};
-            String[] timeMark = {""};
-            String line = stripTimestamps(rawLine, hadTimestamp, timeMark).trim();
-            if (line.isEmpty() || isSocialPromoLine(line)
-                    || ExtractionAccuracyUtil.isBoilerplateLine(line)) continue;
-            if (mode != MODE_INSTRUCTIONS && isMetadataOnlyLine(line)) continue;
-            line = ExtractionAccuracyUtil.stripInlineHashtags(line);
-
-            HeaderMatch header = parseSectionHeader(line);
-            if (header != null) {
-                mode = header.mode;
-                if (!header.inline.isEmpty()) {
-                    if (mode == MODE_CHAPTERS) {
-                        mode = processChapterTitle(header.inline, timeMark[0], ingredientsSb,
-                                instructionsSb, notesSb, stepCounter);
-                    } else {
-                        processInlineForMode(mode, header.inline, ingredientsSb,
-                                instructionsSb, notesSb, stepCounter);
-                    }
-                }
-                continue;
-            }
-
-            if (isStopSectionHeader(line)) {
-                mode = MODE_GENERAL;
-                appendLine(notesSb, line);
-                continue;
-            }
-
-            SubsectionMatch subsection = parseSubsection(line, mode);
-            if (subsection != null && subsection.qualified) {
-                mode = applySubsection(subsection, mode, lines, i, ingredientsSb,
-                        instructionsSb, notesSb, stepCounter);
-                continue;
-            }
-            // "Salt: 1 tsp" is an ingredient, not a sub-section.
-            if (mode != MODE_INSTRUCTIONS && isIngredientWithQuantityAfterColon(line)) {
-                mode = MODE_INGREDIENTS;
-                appendIngredients(ingredientsSb, line);
-                continue;
-            }
-            if (subsection != null) {
-                mode = applySubsection(subsection, mode, lines, i, ingredientsSb,
-                        instructionsSb, notesSb, stepCounter);
-                continue;
-            }
-
-            if (hadTimestamp[0] || mode == MODE_CHAPTERS) {
-                mode = processChapterTitle(line, timeMark[0], ingredientsSb, instructionsSb,
-                        notesSb, stepCounter);
-                continue;
-            }
-
-            if (mode == MODE_INGREDIENTS) {
-                if (isNumberedStep(line) || isImperativeStep(line)) {
-                    mode = MODE_INSTRUCTIONS;
-                    appendInstructionSteps(instructionsSb, stepCounter, line);
-                } else if (!isQuantityFirst(line) && !isBulletLine(line)
-                        && wordCount(line) > 18 && line.endsWith(".")) {
-                    mode = MODE_GENERAL;
-                    appendLine(notesSb, line);
-                } else {
-                    appendIngredients(ingredientsSb, line);
-                }
-            } else if (mode == MODE_INSTRUCTIONS) {
-                if (isProseNoteLine(line)) {
-                    mode = MODE_GENERAL;
-                    appendLine(notesSb, line);
-                } else {
-                    appendInstructionSteps(instructionsSb, stepCounter, line);
-                }
-            } else if (mode == MODE_NOTES) {
-                appendLine(notesSb, line);
-            } else if (isQuantityFirst(line) || isBulletIngredient(line)
-                    || isIngredientPhrase(line)) {
-                mode = MODE_INGREDIENTS;
-                appendIngredients(ingredientsSb, line);
-            } else if (isNumberedStep(line) || isImperativeStep(line)) {
-                mode = MODE_INSTRUCTIONS;
-                appendInstructionSteps(instructionsSb, stepCounter, line);
-            } else {
-                appendLine(notesSb, line);
-            }
-        }
-        mergeExtracted(result, ingredientsSb.toString(), instructionsSb.toString(), notesSb);
-
-        // Extract macros (shorthand, ranges, % splits, localized labels, micronutrients)
-        // from the description instead of discarding calorie lines.
-        VideoSignalExtractor.MacroSignals macros = VideoSignalExtractor.extractMacrosFromText(
-                cleanedDesc, result.servings, "creator_description");
-        if (macros.hasAnyMacro()) {
-            if (result.calories.isEmpty()) result.calories = macros.calories;
-            if (result.protein.isEmpty()) result.protein = macros.protein;
-            if (result.carbs.isEmpty()) result.carbs = macros.carbs;
-            if (result.fats.isEmpty()) result.fats = macros.fats;
-            if (result.fiber.isEmpty()) result.fiber = macros.fiber;
-            if (result.sugar.isEmpty()) result.sugar = macros.sugar;
-            if (result.sodium.isEmpty()) result.sodium = macros.sodium;
-            if (result.saturatedFat.isEmpty()) result.saturatedFat = macros.saturatedFat;
-            if (result.servingWeightGrams.isEmpty()) result.servingWeightGrams = macros.servingWeightGrams;
-            if (result.nutritionSource.isEmpty()) result.nutritionSource = macros.nutritionSource;
-            if (result.nutritionSnippet.isEmpty()) result.nutritionSnippet = macros.sourceSnippet;
-            result.calorieSanityPassed = macros.passesCalorieSanity;
-            if (!macros.originalRangeNote.isEmpty() && !result.notes.contains(macros.originalRangeNote)) {
-                result.notes = result.notes.isEmpty()
-                        ? macros.originalRangeNote
-                        : result.notes + "\n" + macros.originalRangeNote;
-            }
-        }
+        VideoDescriptionRecipeExtractor.extractRecipeFromVideoDescription(description, result, preferredLanguage);
     }
 
-    private static void mergeExtracted(ParsedWebRecipe result, String ingredients,
-                                       String instructions, StringBuilder notesSb) {
-        if (!ingredients.isEmpty()) {
-            if (result.ingredients.isEmpty()) {
-                result.ingredients = ingredients;
-            } else if (!result.ingredients.contains(ingredients)) {
-                appendLine(notesSb, "Ingredients:\n" + ingredients);
-            }
-        }
-        if (!instructions.isEmpty()) {
-            if (result.instructions.isEmpty()) {
-                result.instructions = instructions;
-            } else if (!result.instructions.contains(instructions)) {
-                appendLine(notesSb, "Instructions:\n" + instructions);
-            }
-        }
-        if (notesSb.length() > 0) {
-            String notes = notesSb.toString();
-            if (result.notes.isEmpty()) {
-                result.notes = notes;
-            } else if (!result.notes.contains(notes)) {
-                result.notes = result.notes + "\n" + notes;
-            }
-        }
-        result.hasRichDetails = !result.ingredients.isEmpty()
-                || !result.instructions.isEmpty()
-                || result.prepTimeMinutes > 0
-                || result.cookTimeMinutes > 0;
+    static boolean isQuantityFirstDelegating(String text) { return VideoDescriptionRecipeExtractor.isQuantityFirst(text);
     }
 
-    private static void processInlineForMode(int mode, String inline,
-                                             StringBuilder ingredientsSb,
-                                             StringBuilder instructionsSb,
-                                             StringBuilder notesSb, int[] stepCounter) {
-        if (mode == MODE_INGREDIENTS) {
-            appendIngredients(ingredientsSb, inline);
-        } else if (mode == MODE_INSTRUCTIONS) {
-            appendInstructionSteps(instructionsSb, stepCounter, inline);
-        } else {
-            appendLine(notesSb, inline);
-        }
+    static int extractServingsHintDelegating(String line) { return VideoDescriptionRecipeExtractor.extractServingsHint(line);
     }
 
-    private static int applySubsection(SubsectionMatch subsection, int currentMode,
-                                       String[] lines, int index,
-                                       StringBuilder ingredientsSb,
-                                       StringBuilder instructionsSb,
-                                       StringBuilder notesSb, int[] stepCounter) {
-        int target = subsectionTargetMode(subsection, currentMode, lines, index);
-        if (target == MODE_INGREDIENTS) {
-            appendLine(ingredientsSb, subsection.title);
-            if (!subsection.inline.isEmpty()) appendIngredients(ingredientsSb, subsection.inline);
-            return MODE_INGREDIENTS;
-        }
-        if (target == MODE_INSTRUCTIONS) {
-            appendLine(instructionsSb, subsection.title);
-            if (!subsection.inline.isEmpty()) {
-                appendInstructionSteps(instructionsSb, stepCounter, subsection.inline);
-            }
-            return MODE_INSTRUCTIONS;
-        }
-        appendLine(notesSb, subsection.inline.isEmpty()
-                ? subsection.title : subsection.title + " " + subsection.inline);
-        return MODE_GENERAL;
+    static void extractTimeHintsDelegating(String line, ParsedWebRecipe result) { VideoDescriptionRecipeExtractor.extractTimeHints(line, result);
     }
 
-    private static int subsectionTargetMode(SubsectionMatch subsection, int currentMode,
-                                            String[] lines, int index) {
-        if (!subsection.inline.isEmpty()) {
-            if (isQuantityFirst(subsection.inline)) return MODE_INGREDIENTS;
-            if (isNumberedStep(subsection.inline) || isImperativeStep(subsection.inline)) {
-                return MODE_INSTRUCTIONS;
-            }
-        }
-        if (currentMode == MODE_INGREDIENTS || currentMode == MODE_INSTRUCTIONS) {
-            return currentMode;
-        }
-        String next = nextMeaningfulLine(lines, index);
-        if (!next.isEmpty()) {
-            if (isQuantityFirst(next) || isBulletIngredient(next)) return MODE_INGREDIENTS;
-            if (isNumberedStep(next) || isImperativeStep(next)) return MODE_INSTRUCTIONS;
-        }
-        String titleKey = normalizeHeaderKey(subsection.title);
-        if (titleKey.contains("serving") || titleKey.contains("assembly")
-                || titleKey.contains("plating") || titleKey.contains("परोस")) {
-            return MODE_INSTRUCTIONS;
-        }
-        if (hasSubsectionWord(titleKey) || titleKey.startsWith("for ")
-                || titleKey.endsWith("ke liye") || titleKey.endsWith("के लिए")) {
-            return MODE_INGREDIENTS;
-        }
-        return MODE_GENERAL;
+    static String stripListNumberingPublic(String text) {
+        return VideoDescriptionRecipeExtractor.stripListNumbering(text);
     }
 
-    private static String nextMeaningfulLine(String[] lines, int index) {
-        for (int i = index + 1; i < lines.length; i++) {
-            String candidate = lines[i].trim();
-            if (candidate.isEmpty()) continue;
-            boolean[] ignored = {false};
-            candidate = stripTimestamps(candidate, ignored).trim();
-            if (candidate.isEmpty() || isSocialPromoLine(candidate)) continue;
-            if (parseSectionHeader(candidate) != null) return "";
-            if (parseSubsection(candidate, MODE_GENERAL) != null) continue;
-            return candidate;
-        }
-        return "";
+    public static int parseIsoDurationMinutesDelegating(String isoDuration) { return SchemaOrgRecipeExtractor.parseIsoDurationMinutes(isoDuration);
     }
 
-    /**
-     * Handles one timestamp/chapter line with the timestamp already stripped.
-     * Chapter titles that name a cooking action become steps, quantity-first
-     * titles become ingredients, section titles switch mode, and anything
-     * else (Intro, Taste test, ...) is preserved in notes.
-     */
-    private static int processChapterTitle(String title, String timeMark,
-                                           StringBuilder ingredientsSb,
-                                           StringBuilder instructionsSb,
-                                           StringBuilder notesSb, int[] stepCounter) {
-        HeaderMatch header = parseSectionHeader(title);
-        if (header != null) {
-            if (!header.inline.isEmpty()) {
-                processInlineForMode(header.mode, header.inline, ingredientsSb,
-                        instructionsSb, notesSb, stepCounter);
-            }
-            return header.mode;
-        }
-        String key = normalizeHeaderKey(title);
-        if (key.contains("ingredient") || key.contains("samagri")
-                || key.contains("सामग्री")) {
-            return MODE_INGREDIENTS;
-        }
-        if (key.equals("method") || key.equals("instructions") || key.equals("vidhi")
-                || key.contains("banane ki vidhi") || key.contains("बनाने की विधि")) {
-            return MODE_INSTRUCTIONS;
-        }
-        if (isQuantityFirst(title)) {
-            appendIngredients(ingredientsSb, title);
-            return MODE_INGREDIENTS;
-        }
-        if (ExtractionAccuracyUtil.isNonCookingChapter(title)) {
-            appendLine(notesSb, timeMark.isEmpty() ? title : "[" + timeMark + "] " + title);
-            return MODE_CHAPTERS;
-        }
-        if (isNumberedStep(title) || isImperativeStep(title) || hasChapterActionWord(key)) {
-            appendInstructionSteps(instructionsSb, stepCounter, title, timeMark);
-            return MODE_INSTRUCTIONS;
-        }
-        appendLine(notesSb, timeMark.isEmpty() ? title : "[" + timeMark + "] " + title);
-        return MODE_CHAPTERS;
+    static String cleanImportedTitleDelegating(String title) { return HtmlTextSanitizer.cleanImportedTitle(title);
     }
 
-    private static boolean hasChapterActionWord(String key) {
-        for (String word : key.split(" ")) {
-            if (CHAPTER_ACTION_WORDS.contains(word)) return true;
-        }
-        return false;
+    static String cleanHtmlTextPreservingNewlinesDelegating(String text) { return HtmlTextSanitizer.cleanHtmlTextPreservingNewlines(text);
     }
-
-    // ------------------------------------------------------------------
-    // Header recognition
-    // ------------------------------------------------------------------
-
-    private static HeaderMatch parseSectionHeader(String line) {
-        String cleaned = stripDecorations(line);
-        if (cleaned.isEmpty()) return null;
-        int mode = headerModeForKey(normalizeHeaderKey(cleaned));
-        if (mode >= 0) {
-            HeaderMatch match = new HeaderMatch();
-            match.mode = mode;
-            return match;
-        }
-        int colon = cleaned.indexOf(':');
-        if (colon > 0) {
-            mode = headerModeForKey(normalizeHeaderKey(cleaned.substring(0, colon)));
-            if (mode >= 0) {
-                HeaderMatch match = new HeaderMatch();
-                match.mode = mode;
-                match.inline = cleaned.substring(colon + 1).trim();
-                return match;
-            }
-        }
-        int dash = indexOfDashSeparator(cleaned);
-        if (dash > 0) {
-            mode = headerModeForKey(normalizeHeaderKey(cleaned.substring(0, dash)));
-            if (mode >= 0) {
-                HeaderMatch match = new HeaderMatch();
-                match.mode = mode;
-                match.inline = cleaned.substring(dash + 3).trim();
-                return match;
-            }
-        }
-        String lower = cleaned.toLowerCase(Locale.ROOT);
-        HeaderMatch phraseMatch = matchHeaderPhrase(lower, cleaned, INGREDIENT_HEADERS,
-                MODE_INGREDIENTS);
-        if (phraseMatch != null && isQuantityFirst(phraseMatch.inline)) return phraseMatch;
-        phraseMatch = matchHeaderPhrase(lower, cleaned, INSTRUCTION_HEADERS,
-                MODE_INSTRUCTIONS);
-        if (phraseMatch != null && (isNumberedStep(phraseMatch.inline)
-                || isImperativeStep(phraseMatch.inline))) {
-            return phraseMatch;
-        }
-        return null;
-    }
-
-    private static HeaderMatch matchHeaderPhrase(String lower, String cleaned,
-                                                 Set<String> headers, int mode) {
-        String best = null;
-        for (String header : headers) {
-            if (lower.startsWith(header + " ")
-                    && (best == null || header.length() > best.length())) {
-                best = header;
-            }
-        }
-        if (best == null || best.length() >= cleaned.length()) return null;
-        String inline = stripLeadingSeparators(cleaned.substring(best.length()).trim());
-        if (inline.isEmpty()) return null;
-        HeaderMatch match = new HeaderMatch();
-        match.mode = mode;
-        match.inline = inline;
-        return match;
-    }
-
-    private static int headerModeForKey(String key) {
-        if (key.isEmpty()) return -1;
-        if (INGREDIENT_HEADERS.contains(key)) return MODE_INGREDIENTS;
-        if (INSTRUCTION_HEADERS.contains(key)) return MODE_INSTRUCTIONS;
-        if (NOTES_HEADERS.contains(key)) return MODE_NOTES;
-        if (CHAPTER_HEADERS.contains(key)) return MODE_CHAPTERS;
-        return -1;
-    }
-
     private static boolean isStopSectionHeader(String line) {
         return RecipeDescriptionExtractor.isStopSectionHeader(normalizeHeaderKey(line));
     }
@@ -3457,175 +2368,12 @@ public class WebRecipeParserUtil {
         return i;
     }
 
-    private static String cleanHtmlTextPreservingNewlines(String text) {
+    static String cleanHtmlTextPreservingNewlines(String text) {
         return cleanHtmlTextInternal(text, true);
     }
 
     static String cleanHtmlText(String text) {
-        return cleanHtmlTextInternal(text, false);
-    }
-
-    /**
-     * Strips real HTML tags and decodes HTML entities (named, decimal, and
-     * hex) in a single linear pass. Decoded text is never rescanned, so
-     * double-encoded input such as {@code &amp;#39;} decodes once to
-     * {@code &#39;}, and {@code &lt;b&gt;} stays literal text instead of
-     * being treated as a tag. Malformed or unknown entities (missing
-     * semicolon, bad digits, out-of-range code points) are left as-is, as is
-     * a stray {@code <} that does not start a real tag, e.g. "1 < 2".
-     * Whitespace runs collapse to one space; when {@code preserveNewlines}
-     * is set, line breaks (including {@code &#10;} and {@code <br>}) are
-     * kept, with at most one blank line.
-     */
-    private static String cleanHtmlTextInternal(String text, boolean preserveNewlines) {
-        if (text == null || text.isEmpty()) return "";
-        StringBuilder out = new StringBuilder(text.length());
-        int lastGreaterThan = text.lastIndexOf('>');
-        boolean pendingSpace = false;
-        int pendingNewlines = 0;
-        // 0 = last break was content, 1 = literal newline, 2 = <br>/</p> tag.
-        // A source newline next to a line-break tag is formatting, not an
-        // extra blank line, and vice versa.
-        int lastBreakSource = 0;
-        boolean swallowLineFeed = false;
-        int i = 0;
-        while (i < text.length()) {
-            char c = text.charAt(i);
-            if (c == '<' && i < lastGreaterThan) {
-                int tagEnd = scanTagEnd(text, i);
-                if (tagEnd >= 0) {
-                    if (preserveNewlines && isLineBreakTag(text, i)) {
-                        if (lastBreakSource != 1) {
-                            pendingNewlines = Math.min(2, pendingNewlines + 1);
-                        }
-                        pendingSpace = false;
-                        lastBreakSource = 2;
-                    } else if (pendingNewlines == 0) {
-                        pendingSpace = true;
-                    }
-                    swallowLineFeed = false;
-                    i = tagEnd + 1;
-                    continue;
-                }
-            }
-
-            int codePoint;
-            if (c == '&') {
-                int[] entity = scanEntity(text, i);
-                if (entity != null) {
-                    codePoint = entity[0];
-                    i = entity[1];
-                } else {
-                    codePoint = '&';
-                    i++;
-                }
-            } else {
-                codePoint = text.codePointAt(i);
-                i += Character.charCount(codePoint);
-            }
-
-            if (codePoint == '\n' && swallowLineFeed) {
-                swallowLineFeed = false;
-                continue;
-            }
-            swallowLineFeed = codePoint == '\r';
-
-            if (codePoint == '\n' || codePoint == '\r'
-                    || codePoint == 0x2028 || codePoint == 0x2029) {
-                if (preserveNewlines) {
-                    if (lastBreakSource != 2) {
-                        pendingNewlines = Math.min(2, pendingNewlines + 1);
-                    }
-                    pendingSpace = false;
-                    lastBreakSource = 1;
-                } else if (pendingNewlines == 0) {
-                    pendingSpace = true;
-                }
-                continue;
-            }
-            if (codePoint == 0x200B || codePoint == 0xFEFF) {
-                continue; // zero-width space / BOM: drop without adding a space
-            }
-            if (isSpaceLike(codePoint)) {
-                if (pendingNewlines == 0) {
-                    pendingSpace = true;
-                }
-                continue;
-            }
-
-            if (out.length() > 0) {
-                if (pendingNewlines > 0) {
-                    for (int n = 0; n < pendingNewlines; n++) {
-                        out.append('\n');
-                    }
-                } else if (pendingSpace) {
-                    out.append(' ');
-                }
-            }
-            pendingNewlines = 0;
-            pendingSpace = false;
-            lastBreakSource = 0;
-            out.append(Character.toChars(codePoint));
-        }
-        return out.toString();
-    }
-
-    private static boolean isSpaceLike(int codePoint) {
-        return Character.isWhitespace(codePoint)
-                || codePoint == 0x00A0 // no-break space
-                || codePoint == 0x2007 // figure space
-                || codePoint == 0x202F; // narrow no-break space
-    }
-
-    /**
-     * If a real tag starts at {@code start} ({@code <name ...>},
-     * {@code </name>}, {@code <!...>}, {@code <?...>}), returns the index of
-     * its closing {@code >}; otherwise returns -1 so the {@code <} is kept
-     * as literal text. A {@code <} before the closing {@code >} means this
-     * was not a tag after all.
-     */
-    private static int scanTagEnd(String text, int start) {
-        int i = start + 1;
-        if (i >= text.length()) return -1;
-        char first = text.charAt(i);
-        if (first == '/') {
-            i++;
-            if (i >= text.length() || !HtmlEntityDecoder.isAsciiLetter(text.charAt(i))) return -1;
-        } else if (first == '!' || first == '?') {
-            i++;
-        } else if (!HtmlEntityDecoder.isAsciiLetter(first)) {
-            return -1;
-        }
-        while (i < text.length()) {
-            char c = text.charAt(i);
-            if (c == '>') return i;
-            if (c == '<') return -1;
-            i++;
-        }
-        return -1;
-    }
-
-    private static boolean isLineBreakTag(String text, int start) {
-        int i = start + 1;
-        boolean closing = i < text.length() && text.charAt(i) == '/';
-        if (closing) i++;
-        int nameStart = i;
-        while (i < text.length() && HtmlEntityDecoder.isAsciiLetterOrDigit(text.charAt(i))) {
-            i++;
-        }
-        String name = text.substring(nameStart, i).toLowerCase(Locale.ROOT);
-        return name.equals("br") || (closing && name.equals("p"));
-    }
-
-    /**
-     * If a valid entity reference starts at {@code start}, returns
-     * {codePoint, index just past the ';'}; otherwise returns null and the
-     * caller leaves the text as-is. Numeric references to NUL, C0/C1
-     * controls (other than tab/newline/form feed), surrogates, or values
-     * above U+10FFFF are treated as malformed.
-     */
-    private static int[] scanEntity(String text, int start) {
-        return HtmlEntityDecoder.scanEntity(text, start);
+        return HtmlTextSanitizer.cleanHtmlText(text);
     }
 
     public static String mapWebCategoryToAppCategory(String webCategory) {
