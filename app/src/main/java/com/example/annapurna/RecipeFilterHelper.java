@@ -32,6 +32,12 @@ public final class RecipeFilterHelper {
     public static final String SOURCE_WEB = "WEB";
     public static final String SOURCE_MANUAL = "MANUAL";
 
+    /** Difficulty filter values; Easy/Medium/Hard are the stored recipe keys. */
+    public static final String DIFFICULTY_ALL = "ALL";
+    public static final String DIFFICULTY_EASY = "Easy";
+    public static final String DIFFICULTY_MEDIUM = "Medium";
+    public static final String DIFFICULTY_HARD = "Hard";
+
     /** Older stored spellings that still count towards their chip. */
     static final String LEGACY_CATEGORY_DESSERT = "Dessert";
     static final String LEGACY_CATEGORY_BEVERAGE = "Beverage";
@@ -183,6 +189,37 @@ public final class RecipeFilterHelper {
     }
 
     /**
+     * Difficulty filter (Easy / Medium / Hard) against the recipe's stored
+     * difficulty key. No difficulty chosen — null, blank, or
+     * {@link #DIFFICULTY_ALL} — matches every recipe, so existing results
+     * stay unchanged until a difficulty is selected.
+     */
+    public static boolean matchesDifficulty(RecipeEntity recipe, String difficultyFilter) {
+        if (recipe == null) {
+            return false;
+        }
+        if (difficultyFilter == null || difficultyFilter.trim().isEmpty()
+                || DIFFICULTY_ALL.equalsIgnoreCase(difficultyFilter.trim())) {
+            return true;
+        }
+        String stored = recipe.getDifficulty();
+        return stored != null && stored.trim().equalsIgnoreCase(difficultyFilter.trim());
+    }
+
+    public static int countForDifficulty(List<RecipeEntity> recipes, String difficultyFilter) {
+        if (recipes == null) {
+            return 0;
+        }
+        int count = 0;
+        for (RecipeEntity recipe : recipes) {
+            if (matchesDifficulty(recipe, difficultyFilter)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
      * Category chip, label chip, and search text applied together, then
      * sorted. Returns a new list; the input order is left untouched.
      */
@@ -204,6 +241,22 @@ public final class RecipeFilterHelper {
             String selectedSource, int selectedLabelId,
             List<RecipeLabelCrossRef> labelCrossRefs,
             List<RecipeLabelEntity> allLabels, int sortMode, Locale locale) {
+        return filterRecipes(
+                recipes, query, selectedCategory, selectedSource, DIFFICULTY_ALL,
+                selectedLabelId, labelCrossRefs, allLabels, sortMode, locale);
+    }
+
+    /**
+     * Category chip, source platform chip, difficulty filter, label chip, and
+     * search text applied together, then sorted. A null/blank/
+     * {@link #DIFFICULTY_ALL} difficulty keeps the previous result unchanged.
+     * Returns a new list; the input order is left untouched.
+     */
+    public static List<RecipeEntity> filterRecipes(
+            List<RecipeEntity> recipes, String query, String selectedCategory,
+            String selectedSource, String selectedDifficulty, int selectedLabelId,
+            List<RecipeLabelCrossRef> labelCrossRefs,
+            List<RecipeLabelEntity> allLabels, int sortMode, Locale locale) {
         String lowerQuery = query != null ? query.toLowerCase(locale).trim() : "";
         String activeSource = selectedSource != null ? selectedSource : SOURCE_ALL;
         List<RecipeEntity> filtered = new ArrayList<>();
@@ -211,6 +264,7 @@ public final class RecipeFilterHelper {
             for (RecipeEntity recipe : recipes) {
                 boolean matchesCategory = matchesCategory(recipe, selectedCategory)
                         && matchesSourceFilter(recipe, activeSource)
+                        && matchesDifficulty(recipe, selectedDifficulty)
                         && RecipeLabelUtil.recipeHasLabel(
                                 recipe.getId(), selectedLabelId, labelCrossRefs);
                 boolean matchesSearch = lowerQuery.isEmpty()

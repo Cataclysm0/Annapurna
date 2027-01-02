@@ -300,4 +300,85 @@ public class RecipeFilterHelperTest {
                 Collections.emptyList(), Collections.emptyList(),
                 RecipeFilterHelper.SORT_NEWEST, Locale.ROOT).isEmpty());
     }
+
+    @Test
+    public void matchesDifficulty_matchesEachLevelAndRejectsOthers() {
+        RecipeEntity easy = recipe(1, "Poha", "Breakfast");
+        easy.setDifficulty("Easy");
+        RecipeEntity medium = recipe(2, "Dal Tadka", "Main Course");
+        medium.setDifficulty("Medium");
+        RecipeEntity hard = recipe(3, "Biryani", "Main Course");
+        hard.setDifficulty("Hard");
+        RecipeEntity unset = recipe(4, "Mystery", "Main Course");
+
+        assertTrue(RecipeFilterHelper.matchesDifficulty(easy, RecipeFilterHelper.DIFFICULTY_EASY));
+        assertTrue(RecipeFilterHelper.matchesDifficulty(
+                medium, RecipeFilterHelper.DIFFICULTY_MEDIUM));
+        assertTrue(RecipeFilterHelper.matchesDifficulty(hard, RecipeFilterHelper.DIFFICULTY_HARD));
+        // Stored keys match case-insensitively, like the difficulty spinner.
+        assertTrue(RecipeFilterHelper.matchesDifficulty(easy, "easy"));
+
+        assertFalse(RecipeFilterHelper.matchesDifficulty(easy, RecipeFilterHelper.DIFFICULTY_HARD));
+        assertFalse(RecipeFilterHelper.matchesDifficulty(
+                medium, RecipeFilterHelper.DIFFICULTY_EASY));
+        // A recipe with no stored difficulty never matches a chosen level.
+        assertFalse(RecipeFilterHelper.matchesDifficulty(
+                unset, RecipeFilterHelper.DIFFICULTY_EASY));
+        assertFalse(RecipeFilterHelper.matchesDifficulty(null, RecipeFilterHelper.DIFFICULTY_EASY));
+
+        List<RecipeEntity> all = Arrays.asList(easy, medium, hard, unset);
+        assertEquals(1, RecipeFilterHelper.countForDifficulty(
+                all, RecipeFilterHelper.DIFFICULTY_EASY));
+        assertEquals(1, RecipeFilterHelper.countForDifficulty(
+                all, RecipeFilterHelper.DIFFICULTY_MEDIUM));
+        assertEquals(1, RecipeFilterHelper.countForDifficulty(
+                all, RecipeFilterHelper.DIFFICULTY_HARD));
+        assertEquals(0, RecipeFilterHelper.countForDifficulty(
+                null, RecipeFilterHelper.DIFFICULTY_EASY));
+    }
+
+    @Test
+    public void filterRecipes_difficultyNarrowsAndNoSelectionKeepsResult() {
+        RecipeEntity easy = recipe(1, "Poha", "Breakfast");
+        easy.setDifficulty("Easy");
+        RecipeEntity medium = recipe(2, "Dal Tadka", "Main Course");
+        medium.setDifficulty("Medium");
+        RecipeEntity hard = recipe(3, "Biryani", "Main Course");
+        hard.setDifficulty("Hard");
+        List<RecipeEntity> all = Arrays.asList(easy, medium, hard);
+
+        assertEquals(Collections.singletonList("Poha"),
+                names(RecipeFilterHelper.filterRecipes(
+                        all, "", RecipeFilterHelper.CATEGORY_ALL,
+                        RecipeFilterHelper.SOURCE_ALL, RecipeFilterHelper.DIFFICULTY_EASY, 0,
+                        Collections.emptyList(), Collections.emptyList(),
+                        RecipeFilterHelper.SORT_NEWEST, Locale.ROOT)));
+        assertEquals(Collections.singletonList("Dal Tadka"),
+                names(RecipeFilterHelper.filterRecipes(
+                        all, "", RecipeFilterHelper.CATEGORY_ALL,
+                        RecipeFilterHelper.SOURCE_ALL, RecipeFilterHelper.DIFFICULTY_MEDIUM, 0,
+                        Collections.emptyList(), Collections.emptyList(),
+                        RecipeFilterHelper.SORT_NEWEST, Locale.ROOT)));
+        assertEquals(Collections.singletonList("Biryani"),
+                names(RecipeFilterHelper.filterRecipes(
+                        all, "", RecipeFilterHelper.CATEGORY_ALL,
+                        RecipeFilterHelper.SOURCE_ALL, RecipeFilterHelper.DIFFICULTY_HARD, 0,
+                        Collections.emptyList(), Collections.emptyList(),
+                        RecipeFilterHelper.SORT_NEWEST, Locale.ROOT)));
+
+        // No difficulty chosen keeps the previous result unchanged.
+        List<String> unfiltered = names(RecipeFilterHelper.filterRecipes(
+                all, "", RecipeFilterHelper.CATEGORY_ALL, 0,
+                Collections.emptyList(), Collections.emptyList(),
+                RecipeFilterHelper.SORT_NEWEST, Locale.ROOT));
+        for (String noSelection : Arrays.asList(
+                null, "", "  ", RecipeFilterHelper.DIFFICULTY_ALL)) {
+            assertEquals(unfiltered, names(RecipeFilterHelper.filterRecipes(
+                    all, "", RecipeFilterHelper.CATEGORY_ALL,
+                    RecipeFilterHelper.SOURCE_ALL, noSelection, 0,
+                    Collections.emptyList(), Collections.emptyList(),
+                    RecipeFilterHelper.SORT_NEWEST, Locale.ROOT)));
+            assertEquals(3, RecipeFilterHelper.countForDifficulty(all, noSelection));
+        }
+    }
 }
